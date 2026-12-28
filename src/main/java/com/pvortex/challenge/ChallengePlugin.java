@@ -103,7 +103,6 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
                 int g = mapColor.getGreen();
                 int b = mapColor.getBlue();
 
-                // تجاهل الألوان الفارغة أو غير المحددة
                 if (r == 0 && g == 0 && b == 0 && !name.contains("BLACK") && !name.contains("OBSIDIAN") && !name.contains("COAL")) {
                     continue;
                 }
@@ -114,7 +113,6 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
                     uniqueByRgb.put(rgbKey, new WorldColorOption(label, mat, r, g, b));
                 }
             } catch (Exception ignored) {
-                // بعض البلوكات الخاصة لا تملك BlockData افتراضية
             }
         }
 
@@ -134,7 +132,6 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
     private void startChallenge() {
         running = true;
 
-        // تحدي الألوان + عجلة أمام اللاعب كل دقيقة (1200 tick)
         colorTask = new BukkitRunnable() {
             @Override
             public void run() {
@@ -148,7 +145,6 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
             }
         }.runTaskTimer(this, 20L, 1200L);
 
-        // فوضى عشوائية في العالم كل 15 ثانية (300 tick)
         chaosTask = new BukkitRunnable() {
             @Override
             public void run() {
@@ -304,7 +300,6 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
         double db = mapColor.getBlue() - target.b;
         double distance = Math.sqrt(dr * dr + dg * dg + db * db);
 
-        // سماحية مقبولة لتقارب درجات الألوان في العالم
         return distance <= 42.0;
     }
 
