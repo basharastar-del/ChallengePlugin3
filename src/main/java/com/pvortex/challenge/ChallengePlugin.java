@@ -2,6 +2,7 @@ package com.pvortex.challenge;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -28,7 +29,9 @@ import org.joml.Vector3f;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
@@ -38,25 +41,16 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
     private boolean running = false;
     private final Random random = new Random();
 
-    private final List<WheelOption> wheelOptions = List.of(
-            new WheelOption("أخضر", NamedTextColor.GREEN, Material.EMERALD_BLOCK, Material.LIME_CONCRETE, 0x4C, 0xAF, 0x50),
-            new WheelOption("أحمر", NamedTextColor.RED, Material.REDSTONE_BLOCK, Material.RED_CONCRETE, 0xC6, 0x28, 0x28),
-            new WheelOption("أزرق", NamedTextColor.BLUE, Material.LAPIS_BLOCK, Material.BLUE_CONCRETE, 0x29, 0x62, 0xFF),
-            new WheelOption("أصفر", NamedTextColor.YELLOW, Material.GOLD_BLOCK, Material.YELLOW_CONCRETE, 0xFF, 0xD6, 0x00),
-            new WheelOption("أبيض", NamedTextColor.WHITE, Material.IRON_BLOCK, Material.WHITE_CONCRETE, 0xF5, 0xF5, 0xF5),
-            new WheelOption("أسود", NamedTextColor.DARK_GRAY, Material.COAL_BLOCK, Material.BLACK_CONCRETE, 0x1A, 0x1A, 0x1A),
-            new WheelOption("برتقالي", NamedTextColor.GOLD, Material.COPPER_BLOCK, Material.ORANGE_CONCRETE, 0xF5, 0x7C, 0x00),
-            new WheelOption("بنفسجي", NamedTextColor.LIGHT_PURPLE, Material.AMETHYST_BLOCK, Material.PURPLE_CONCRETE, 0x8E, 0x24, 0xAA),
-            new WheelOption("بني", NamedTextColor.GOLD, Material.SPRUCE_PLANKS, Material.BROWN_CONCRETE, 0x79, 0x55, 0x48),
-            new WheelOption("رمادي", NamedTextColor.GRAY, Material.STONE, Material.GRAY_CONCRETE, 0x9E, 0x9E, 0x9E)
-    );
+    // تُبنى تلقائياً من كل بلوكات ماينكرافت (باستثناء الصوف والسجاد والهواء)
+    private List<WorldColorOption> allWorldColors = List.of();
 
     @Override
     public void onEnable() {
         if (getCommand("chal") != null) {
             getCommand("chal").setExecutor(this);
         }
-        getLogger().info("ChallengePlugin3 enabled!");
+        this.allWorldColors = buildAllWorldColors();
+        getLogger().info("ChallengePlugin3 enabled! Loaded " + allWorldColors.size() + " world colors.");
     }
 
     @Override
@@ -75,8 +69,11 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
                 sender.sendMessage(Component.text("التحدي شغّال بالفعل!", NamedTextColor.RED));
                 return true;
             }
+            if (allWorldColors.isEmpty()) {
+                allWorldColors = buildAllWorldColors();
+            }
             startChallenge();
-            Bukkit.broadcast(Component.text("تم تشغيل ChallengePlugin3! عجلة ألوان كل 10 ثواني وفوضى عالم كل 15 ثانية!", NamedTextColor.GREEN));
+            Bukkit.broadcast(Component.text("تم تشغيل ChallengePlugin3! كل الألوان بالعالم (بدون صوف) كل دقيقة وفوضى كل 15 ثانية!", NamedTextColor.GREEN));
             return true;
         }
         if (args[0].equalsIgnoreCase("stop")) {
@@ -87,10 +84,57 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
         return false;
     }
 
+    private List<WorldColorOption> buildAllWorldColors() {
+        Map<Integer, WorldColorOption> uniqueByRgb = new LinkedHashMap<>();
+
+        for (Material mat : Material.values()) {
+            if (!mat.isBlock() || mat.isAir() || mat == Material.BARRIER || mat == Material.STRUCTURE_VOID) {
+                continue;
+            }
+            String name = mat.name();
+            if (name.contains("WOOL") || name.contains("CARPET")) {
+                continue;
+            }
+
+            try {
+                BlockData data = mat.createBlockData();
+                Color mapColor = data.getMapColor();
+                int r = mapColor.getRed();
+                int g = mapColor.getGreen();
+                int b = mapColor.getBlue();
+
+                // تجاهل الألوان الفارغة أو غير المحددة
+                if (r == 0 && g == 0 && b == 0 && !name.contains("BLACK") && !name.contains("OBSIDIAN") && !name.contains("COAL")) {
+                    continue;
+                }
+
+                int rgbKey = (r << 16) | (g << 8) | b;
+                if (!uniqueByRgb.containsKey(rgbKey)) {
+                    String label = formatMaterialName(name);
+                    uniqueByRgb.put(rgbKey, new WorldColorOption(label, mat, r, g, b));
+                }
+            } catch (Exception ignored) {
+                // بعض البلوكات الخاصة لا تملك BlockData افتراضية
+            }
+        }
+
+        return new ArrayList<>(uniqueByRgb.values());
+    }
+
+    private String formatMaterialName(String enumName) {
+        String[] parts = enumName.toLowerCase().split("_");
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(p.charAt(0))).append(p.substring(1));
+        }
+        return sb.toString();
+    }
+
     private void startChallenge() {
         running = true;
 
-        // تحدي الألوان + عجلة أمام اللاعب كل 10 ثواني (200 tick)
+        // تحدي الألوان + عجلة أمام اللاعب كل دقيقة (1200 tick)
         colorTask = new BukkitRunnable() {
             @Override
             public void run() {
@@ -102,7 +146,7 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
                     spinWheelAndChallenge(player);
                 }
             }
-        }.runTaskTimer(this, 20L, 200L);
+        }.runTaskTimer(this, 20L, 1200L);
 
         // فوضى عشوائية في العالم كل 15 ثانية (300 tick)
         chaosTask = new BukkitRunnable() {
@@ -130,7 +174,9 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
     }
 
     private void spinWheelAndChallenge(Player player) {
-        WheelOption finalTarget = wheelOptions.get(random.nextInt(wheelOptions.size()));
+        if (allWorldColors.isEmpty()) return;
+
+        WorldColorOption finalTarget = allWorldColors.get(random.nextInt(allWorldColors.size()));
 
         Location spawnLoc = getWheelLocationInFront(player);
         World world = player.getWorld();
@@ -145,11 +191,9 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
                 new AxisAngle4f(0f, 0f, 1f, 0f)
         ));
 
-        // دوران العجلة لمدة 3 ثواني (15 خطوة كل 3 ticks)
         new BukkitRunnable() {
             int step = 0;
             final int totalSteps = 15;
-            WheelOption currentShown = finalTarget;
 
             @Override
             public void run() {
@@ -159,13 +203,12 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
                     return;
                 }
 
-                Location front = getWheelLocationInFront(player);
-                display.teleport(front);
+                display.teleport(getWheelLocationInFront(player));
 
                 if (step < totalSteps) {
-                    currentShown = wheelOptions.get(random.nextInt(wheelOptions.size()));
-                    display.setBlock(Bukkit.createBlockData(currentShown.displayBlock));
-                    float angle = (step * 0.85f);
+                    WorldColorOption shown = allWorldColors.get(random.nextInt(allWorldColors.size()));
+                    display.setBlock(Bukkit.createBlockData(shown.displayBlock));
+                    float angle = step * 0.85f;
                     display.setTransformation(new Transformation(
                             new Vector3f(-0.5f, -0.5f, -0.5f),
                             new AxisAngle4f(angle, 0f, 1f, 0f),
@@ -174,13 +217,12 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
                     ));
                     player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7f, 1.2f + (step * 0.04f));
                     player.showTitle(Title.title(
-                            Component.text("🎡 " + currentShown.name, currentShown.textColor),
-                            Component.text("جاري اختيار اللون...", NamedTextColor.GRAY),
+                            Component.text("🎡 " + shown.name, TextColor.color(shown.r, shown.g, shown.b)),
+                            Component.text("جاري اختيار لون من العالم...", NamedTextColor.GRAY),
                             Title.Times.times(Duration.ZERO, Duration.ofMillis(350), Duration.ofMillis(100))
                     ));
                     step++;
                 } else {
-                    // تثبيت اللون النهائي
                     display.setBlock(Bukkit.createBlockData(finalTarget.displayBlock));
                     display.setTransformation(new Transformation(
                             new Vector3f(-0.5f, -0.5f, -0.5f),
@@ -189,13 +231,13 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
                             new AxisAngle4f(0f, 0f, 1f, 0f)
                     ));
                     player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1f, 1.8f);
+                    TextColor targetColor = TextColor.color(finalTarget.r, finalTarget.g, finalTarget.b);
                     player.showTitle(Title.title(
-                            Component.text("اللون: " + finalTarget.name, finalTarget.textColor),
-                            Component.text("قف على بلوكة من هذا اللون (بدون صوف)!", NamedTextColor.YELLOW),
+                            Component.text("اللون: " + finalTarget.name, targetColor),
+                            Component.text("قف على بلوكة بنفس اللون (بدون صوف)!", NamedTextColor.YELLOW),
                             Title.Times.times(Duration.ofMillis(100), Duration.ofMillis(1500), Duration.ofMillis(300))
                     ));
 
-                    // إزالة المجسم بعد 3 ثواني من التثبيت
                     Bukkit.getScheduler().runTaskLater(ChallengePlugin.this, () -> {
                         if (display.isValid()) display.remove();
                     }, 60L);
@@ -216,9 +258,9 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
         return target;
     }
 
-    private void startCountdownCheck(Player player, WheelOption target) {
+    private void startCountdownCheck(Player player, WorldColorOption target) {
         new BukkitRunnable() {
-            int secondsLeft = 7; // ما تبقى من دورة الـ 10 ثواني بعد دوران العجلة
+            int secondsLeft = 60;
 
             @Override
             public void run() {
@@ -238,42 +280,32 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
                     cancel();
                     return;
                 }
-                player.sendActionBar(Component.text("اللون: " + target.name + " | الوقت: " + secondsLeft + " ثانية", target.textColor));
+                TextColor targetColor = TextColor.color(target.r, target.g, target.b);
+                player.sendActionBar(Component.text("اللون: " + target.name + " | الوقت: " + secondsLeft + " ثانية", targetColor));
                 secondsLeft--;
             }
         }.runTaskTimer(this, 0L, 20L);
     }
 
-    private boolean isStandingOnColor(Player player, WheelOption target) {
+    private boolean isStandingOnColor(Player player, WorldColorOption target) {
         Block blockBelow = player.getLocation().clone().subtract(0, 0.5, 0).getBlock();
         Material type = blockBelow.getType();
         if (type.isAir()) {
             return false;
         }
-        // استبعاد الصوف وسجاد الصوف بالكامل
-        if (type.name().contains("WOOL")) {
+        String typeName = type.name();
+        if (typeName.contains("WOOL") || typeName.contains("CARPET")) {
             return false;
         }
 
         Color mapColor = blockBelow.getBlockData().getMapColor();
-        WheelOption closest = findClosestColor(mapColor.getRed(), mapColor.getGreen(), mapColor.getBlue());
-        return closest.name.equals(target.name);
-    }
+        double dr = mapColor.getRed() - target.r;
+        double dg = mapColor.getGreen() - target.g;
+        double db = mapColor.getBlue() - target.b;
+        double distance = Math.sqrt(dr * dr + dg * dg + db * db);
 
-    private WheelOption findClosestColor(int r, int g, int b) {
-        WheelOption best = wheelOptions.get(0);
-        double bestDist = Double.MAX_VALUE;
-        for (WheelOption c : wheelOptions) {
-            double dr = r - c.r;
-            double dg = g - c.g;
-            double db = b - c.b;
-            double dist = dr * dr + dg * dg + db * db;
-            if (dist < bestDist) {
-                bestDist = dist;
-                best = c;
-            }
-        }
-        return best;
+        // سماحية مقبولة لتقارب درجات الألوان في العالم
+        return distance <= 42.0;
     }
 
     private void triggerWorldChaos() {
@@ -339,7 +371,6 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
             }
         }
 
-        // استرجاع المنطقة بعد 5 ثواني (100 tick)
         new BukkitRunnable() {
             @Override
             public void run() {
@@ -352,15 +383,6 @@ public class ChallengePlugin extends JavaPlugin implements CommandExecutor {
         }.runTaskLater(this, 100L);
     }
 
-    private record WheelOption(
-            String name,
-            NamedTextColor textColor,
-            Material displayBlock,
-            Material fallbackBlock,
-            int r,
-            int g,
-            int b
-    ) {}
-
+    private record WorldColorOption(String name, Material displayBlock, int r, int g, int b) {}
     private record SavedBlock(int x, int y, int z, BlockData data) {}
 }
