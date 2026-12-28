@@ -1,0 +1,8 @@
+name: ChallengePlugin3
+version: '1.0'
+main: com.pvortex.challenge.ChallengePlugin
+api-version: '1.21'
+commands:
+  chal:
+    description: Start or stop the color wheel and chaos challenge
+    usage: /chal <start|stop>
